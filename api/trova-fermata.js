@@ -1,86 +1,79 @@
-import { unzipSync, strFromU8 } from "fflate";
-
-function parseCSVLine(line) {
-  const result = [];
-  let value = "";
-  let quoted = false;
-
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-
-    if (char === '"') {
-      if (quoted && line[i + 1] === '"') {
-        value += '"';
-        i++;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (char === "," && !quoted) {
-      result.push(value);
-      value = "";
-    } else {
-      value += char;
-    }
-  }
-
-  result.push(value);
-  return result;
-}
+import { Unzip, UnzipInflate, strFromU8 } from "fflate";
 
 export default async function handler(req, res) {
   try {
-    const url = "https://regionetoscana.smartregion.toscana.it/mobility/artifacts/gtfs";    const response = await fetch(url);
+    const url =
+      "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1/resource/20813d08-a8dd-48ad-9fd5-38ca16a2fd79/download/48-urbanoareametropolitanafiorentina.gtfs";
+
+    const response = await fetch(url);
 
     if (!response.ok) {
       throw new Error("Download GTFS fallito: " + response.status);
     }
 
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    const files = unzipSync(buffer);
+    let risultati = [];
+    let header = [];
+    let contenuto = "";
+    let trovato = false;
 
-    const stopsFile = Object.keys(files).find(
-      name => name.toLowerCase().endsWith("stops.txt")
-    );
+    const unzip = new Unzip((file) => {
+      if (!file.name.toLowerCase().endsWith("stops.txt")) return;
 
-    if (!stopsFile) {
-      throw new Error("File stops.txt non trovato nell'archivio");
+      trovato = true;
+
+      file.ondata = (errore, dati, finale) => {
+        if (errore) throw errore;
+
+        contenuto += strFromU8(dati);
+
+        if (finale) {
+          const righe = contenuto.split(/\r?\n/);
+          header = righe[0].split(",");
+
+          const indiceId = header.indexOf("stop_id");
+          const indiceCode = header.indexOf("stop_code");
+          const indiceName = header.indexOf("stop_name");
+
+          for (const riga of righe.slice(1)) {
+            if (!riga) continue;
+
+            const colonne = riga.split(",");
+
+            if (
+              colonne[indiceCode]?.replaceAll('"', "").trim() === "FI2311" ||
+              colonne[indiceId]?.replaceAll('"', "").trim() === "FI2311"
+            ) {
+              risultati.push({
+                stop_id: colonne[indiceId],
+                stop_code: colonne[indiceCode],
+                stop_name: colonne[indiceName]
+              });
+            }
+          }
+        }
+      };
+
+      file.start();
+    });
+
+    unzip.register(UnzipInflate);
+
+    const reader = response.body.getReader();
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      unzip.push(value);
     }
 
-    const content = strFromU8(files[stopsFile]);
-    const lines = content.split(/\r?\n/).filter(Boolean);
-
-    const headers = parseCSVLine(lines[0]);
-
-    const results = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const values = parseCSVLine(lines[i]);
-      const stop = {};
-
-      headers.forEach((header, index) => {
-        stop[header] = values[index] || "";
-      });
-
-      if (
-        stop.stop_code?.trim().toUpperCase() === "FI2311" ||
-        stop.stop_id?.trim().toUpperCase() === "FI2311"
-      ) {
-        results.push({
-          stop_id: stop.stop_id,
-          stop_code: stop.stop_code,
-          stop_name: stop.stop_name,
-          stop_lat: stop.stop_lat,
-          stop_lon: stop.stop_lon
-        });
-      }
-    }
+    unzip.push(new Uint8Array(0), true);
 
     return res.status(200).json({
       stato: "Ricerca completata",
-      file: stopsFile,
+      fileTrovato: trovato,
       fermataCercata: "FI2311",
-      corrispondenze: results.length,
-      risultati: results
+      corrispondenze: risultati.length,
+      risultati
     });
 
   } catch (error) {
