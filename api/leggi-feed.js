@@ -29,7 +29,7 @@ export default async function handler(req, res) {
         const stopId = String(stop.stopId || "");
         fermate.add(stopId);
 
-        if (stopId === "FI2311") {
+        if (stopId === "139578") {
           risultati.push({
             corsa: entity.tripUpdate.trip?.tripId || "",
             fermata: stopId,
