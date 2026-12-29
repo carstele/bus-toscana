@@ -29,10 +29,7 @@ function parseCSVLine(line) {
 
 export default async function handler(req, res) {
   try {
-    const url =
-      "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1/resource/20813d08-a8dd-48ad-9fd5-38ca16a2fd79/download/48-urbanoareametropolitanafiorentina.gtfs";
-
-    const response = await fetch(url);
+    const url = "https://regionetoscana.smartregion.toscana.it/mobility/artifacts/gtfs";    const response = await fetch(url);
 
     if (!response.ok) {
       throw new Error("Download GTFS fallito: " + response.status);
