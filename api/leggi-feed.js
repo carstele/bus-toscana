@@ -101,13 +101,16 @@ export default async function handler(req, res) {
     risultati.sort((a, b) =>
       (a.attesaMinuti ?? Infinity) - (b.attesaMinuti ?? Infinity)
     );
-
+    const risultatiInArrivo = risultati.filter(
+        corsa => corsa.attesaMinuti >= 0
+        );
+    
     return res.status(200).json({
       stato: "Feed decodificato e collegato ai dati statici",
       fermata: "Scala Santa Maria Novella",
       codiceFermata: "FI2311",
       corrispondenze: risultati.length,
-      risultati
+      risultati:risultatiInArrivo
     });
 
   } catch (error) {
