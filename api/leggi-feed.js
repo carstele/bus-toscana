@@ -1,14 +1,24 @@
 import { createRequire } from "node:module";
+import { readFile } from "node:fs/promises";
 
 const require = createRequire(import.meta.url);
 const GtfsRealtime = require("gtfs-realtime-bindings");
+
+function leggiCSV(riga) {
+  return riga.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)
+    .map(campo => campo.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"'));
+}
 
 export default async function handler(req, res) {
   try {
     const url =
       "https://regionetoscana.smartregion.toscana.it/mobility/artifacts/gtfs-rt/trip-updates";
 
-    const response = await fetch(url);
+    const [response, tripsTesto, routesTesto] = await Promise.all([
+      fetch(url),
+      readFile(new URL("../dati/trips.txt", import.meta.url), "utf8"),
+      readFile(new URL("../dati/routes.txt", import.meta.url), "utf8")
+    ]);
 
     if (!response.ok) {
       throw new Error(`Errore feed: ${response.status}`);
@@ -19,37 +29,81 @@ export default async function handler(req, res) {
     const feed =
       GtfsRealtime.transit_realtime.FeedMessage.decode(buffer);
 
+    const trips = new Map();
+    const routes = new Map();
+
+    for (const riga of tripsTesto.split(/\r?\n/).slice(1)) {
+      if (!riga.trim()) continue;
+
+      const campi = leggiCSV(riga);
+
+      trips.set(campi[2], {
+        routeId: campi[0],
+        destinazione: campi[3]
+      });
+    }
+
+    for (const riga of routesTesto.split(/\r?\n/).slice(1)) {
+      if (!riga.trim()) continue;
+
+      const campi = leggiCSV(riga);
+
+      routes.set(campi[0], {
+        linea: campi[2],
+        percorso: campi[3]
+      });
+    }
+
     const risultati = [];
-    const fermate = new Set();
 
     for (const entity of feed.entity) {
-      const updates = entity.tripUpdate?.stopTimeUpdate || [];
+      const tripUpdate = entity.tripUpdate;
+      if (!tripUpdate) continue;
 
-      for (const stop of updates) {
-        const stopId = String(stop.stopId || "");
-        fermate.add(stopId);
+      const tripId = tripUpdate.trip?.tripId || "";
+      const datiCorsa = trips.get(tripId);
 
-        if (stopId === "139578") {
-          risultati.push({
-            corsa: entity.tripUpdate.trip?.tripId || "",
-            fermata: stopId,
-            arrivo: stop.arrival?.time
-              ? new Date(Number(stop.arrival.time) * 1000)
-                  .toISOString()
-              : null,
-            ritardoSecondi: stop.arrival?.delay ?? null
-          });
-        }
+      if (!datiCorsa) continue;
+
+      const datiLinea = routes.get(datiCorsa.routeId);
+
+      for (const stop of tripUpdate.stopTimeUpdate || []) {
+        if (String(stop.stopId) !== "139578") continue;
+
+        const arrivo = stop.arrival?.time
+          ? Number(stop.arrival.time)
+          : null;
+
+        const minutiAttesa = arrivo
+          ? Math.round((arrivo * 1000 - Date.now()) / 60000)
+          : null;
+
+        risultati.push({
+          corsa: tripId,
+          linea: datiLinea?.linea || "Sconosciuta",
+          destinazione: datiCorsa.destinazione,
+          percorso: datiLinea?.percorso || "",
+          arrivo: arrivo
+            ? new Date(arrivo * 1000).toLocaleString("it-IT", {
+                timeZone: "Europe/Rome"
+              })
+            : null,
+          attesaMinuti: minutiAttesa,
+          ritardoSecondi: stop.arrival?.delay ?? null
+        });
       }
     }
 
+    risultati.sort((a, b) =>
+      (a.attesaMinuti ?? Infinity) - (b.attesaMinuti ?? Infinity)
+    );
+
     return res.status(200).json({
-      stato: "Feed decodificato",
-      entita: feed.entity.length,
-      fermataCercata: "FI2311",
+      stato: "Feed decodificato e collegato ai dati statici",
+      fermata: "Scala Santa Maria Novella",
+      codiceFermata: "FI2311",
       corrispondenze: risultati.length,
-      risultati,
-      esempioCodiciFermata: [...fermate].slice(0, 30)
+      risultati
     });
 
   } catch (error) {
