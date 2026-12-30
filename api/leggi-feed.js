@@ -80,7 +80,11 @@ export default async function handler(req, res) {
 
         risultati.push({
           corsa: tripId,
-          linea: datiLinea?.linea || "Sconosciuta",
+          linea: `${datiLinea?.linea || "Sconosciuta"}${
+                       datiCorsa.destinazione?.[1] === "-"
+                       ? datiCorsa.destinazione[0]
+                       : ""
+                  }`,          
           destinazione: datiCorsa.destinazione,
           percorso: datiLinea?.percorso || "",
           arrivo: arrivo
