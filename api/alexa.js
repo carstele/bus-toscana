@@ -34,7 +34,8 @@ async function leggiAutobus() {
           bus.attesaMinuti === 1 ? "minuto" : "minuti"
         }`;
 
-    return `La linea ${bus.linea} per ${bus.destinazione}, ${attesa}`;
+     const destinazione = bus.destinazione.replace(/^[A-Z]-/, "");
+     return `La linea ${bus.linea} per ${destinazione}, ${attesa}`;    
   });
 
   return "Alla fermata Scala Santa Maria Novella: " +
